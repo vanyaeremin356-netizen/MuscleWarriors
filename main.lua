@@ -1,8 +1,7 @@
--- MUSCLE WARRIORS v3.4 (Delta Fixed Auto Delete)
+-- MUSCLE WARRIORS v3.5 (Delta Fixed Auto Delete - touch clicks + debug)
 local Players = game:GetService("Players")
 local UIS = game:GetService("UserInputService")
 local VirtualUser = game:GetService("VirtualUser")
-local VIM = game:GetService("VirtualInputManager")
 
 pcall(function() VirtualUser:CaptureController() end)
 local Player = Players.LocalPlayer
@@ -39,7 +38,7 @@ local Maximized = false
 local HatchDelay = 0.5
 
 local GUI = Instance.new("ScreenGui")
-GUI.Name = "MuscleWarriorsV34"
+GUI.Name = "MuscleWarriorsV35"
 GUI.ResetOnSpawn = false
 GUI.Parent = Player:WaitForChild("PlayerGui")
 
@@ -95,10 +94,10 @@ Corner(Header)
 local Title = Instance.new("TextLabel")
 Title.Size = UDim2.new(1,-145,1,0)
 Title.Position = UDim2.fromOffset(12,0)
-Title.Text = "MUSCLE WARRIORS"
+Title.Text = "MUSCLE WARRIORS v3.5"
 Title.TextColor3 = Color3.new(1,1,1)
 Title.Font = Enum.Font.GothamBold
-Title.TextSize = 14
+Title.TextSize = 13
 Title.BackgroundTransparency = 1
 Title.TextXAlignment = Enum.TextXAlignment.Left
 Title.Parent = Header
@@ -168,8 +167,9 @@ Status.BackgroundTransparency = 1
 Status.Text = "Готово"
 Status.TextColor3 = Color3.fromRGB(180,190,220)
 Status.Font = Enum.Font.Gotham
-Status.TextSize = 12
+Status.TextSize = 11
 Status.TextXAlignment = Enum.TextXAlignment.Left
+Status.TextTruncate = Enum.TextTruncate.AtEnd
 Status.Parent = Main
 
 local StopAllBtn = Button(Main, "STOP ALL", UDim2.new(1,-94,0,102), UDim2.fromOffset(82,24), Color3.fromRGB(190,45,60))
@@ -230,6 +230,36 @@ local function AddButton(text, color, callback)
     return b
 end
 
+-- ===== GAME GUI SEARCH =====
+
+local function GetRoots()
+    local roots = {Player.PlayerGui}
+    pcall(function()
+        local cg = game:GetService("CoreGui")
+        if cg then table.insert(roots, cg) end
+    end)
+    return roots
+end
+
+local function IsFromOurGui(v)
+    return v == GUI or v:IsDescendantOf(GUI)
+end
+
+local function IterateGameObjects()
+    local list = {}
+    for _, root in ipairs(GetRoots()) do
+        local ok, desc = pcall(function() return root:GetDescendants() end)
+        if ok and desc then
+            for _, v in ipairs(desc) do
+                if not IsFromOurGui(v) then
+                    table.insert(list, v)
+                end
+            end
+        end
+    end
+    return list
+end
+
 local function GetBtnText(btn)
     if not btn then return "" end
     local t = btn.Text or ""
@@ -244,35 +274,14 @@ local function GetBtnText(btn)
     return t
 end
 
-local function pressE(gen)
-    if not Hatching or gen ~= HatchGen then return end
-    if keypress and keyrelease then
-        pcall(function()
-            keypress(0x45); task.wait(0.04); keyrelease(0x45)
-        end)
-    else
-        VIM:SendKeyEvent(true, Enum.KeyCode.E, false, game)
-        task.wait(0.04)
-        VIM:SendKeyEvent(false, Enum.KeyCode.E, false, game)
-    end
-end
-
-local function ClickButton(btn)
-    if not btn or not btn.Visible then return end
-    local ok = false
-    if firesignal then
-        ok = pcall(function() firesignal(btn.MouseButton1Click) end)
-    end
-    if not ok then
-        local pos = btn.AbsolutePosition + btn.AbsoluteSize * 0.5
-        pcall(function() VirtualUser:ClickButton1(Vector2.new(pos.X, pos.Y)) end)
-    end
+local function IsClickable(v)
+    return v:IsA("GuiButton") or (v:IsA("GuiObject") and v.Active == true)
 end
 
 local function FindButton(textPart, exact)
     local target = string.lower(textPart)
-    for _, v in ipairs(Player.PlayerGui:GetDescendants()) do
-        if v:IsA("GuiButton") and v.Visible and v.AbsoluteSize.X > 0 then
+    for _, v in ipairs(IterateGameObjects()) do
+        if v.Visible and IsClickable(v) and v.AbsoluteSize.X > 0 and v.AbsoluteSize.Y > 0 then
             local t = string.lower(GetBtnText(v))
             if (exact and t == target) or (not exact and string.find(t, target, 1, true)) then
                 return v
@@ -283,7 +292,7 @@ end
 
 local function FindLabelText(textPart)
     local target = string.lower(textPart)
-    for _, v in ipairs(Player.PlayerGui:GetDescendants()) do
+    for _, v in ipairs(IterateGameObjects()) do
         if v:IsA("TextLabel") and v.Visible then
             local t = string.lower(v.Text or "")
             if string.find(t, target, 1, true) then return v.Text end
@@ -291,27 +300,31 @@ local function FindLabelText(textPart)
     end
 end
 
-local function IsCardSelected(card)
-    for _, d in ipairs(card:GetDescendants()) do
-        if d.Visible and (d:IsA("TextLabel") or d:IsA("TextButton")) then
-            local t = (d.Text or ""):upper()
-            if t == "X" or t == "✖" or t == "✕" then return true end
-        end
-    end
-    return false
-end
-
 local function GetPetCard(lbl)
-    local obj = lbl
-    for _ = 1, 4 do
-        if not obj or obj == Player.PlayerGui then break end
+    local obj = lbl.Parent
+    for _ = 1, 6 do
+        if not obj or obj == Player.PlayerGui or IsFromOurGui(obj) then break end
         if obj:IsA("GuiObject") then
             local sz = obj.AbsoluteSize
-            if sz.X >= 45 and sz.X <= 170 and sz.Y >= 45 and sz.Y <= 170 then return obj end
+            if sz.X >= 40 and sz.X <= 240 and sz.Y >= 40 and sz.Y <= 240 then
+                if obj:IsA("GuiButton") then return obj end
+            end
         end
         obj = obj.Parent
     end
-    return lbl.Parent
+    -- fallback: first small frame/button ancestor
+    obj = lbl.Parent
+    for _ = 1, 6 do
+        if not obj or obj == Player.PlayerGui or IsFromOurGui(obj) then break end
+        if obj:IsA("GuiObject") then
+            local sz = obj.AbsoluteSize
+            if sz.X >= 40 and sz.X <= 240 and sz.Y >= 40 and sz.Y <= 240 then
+                return obj
+            end
+        end
+        obj = obj.Parent
+    end
+    return nil
 end
 
 local function GetWantedMap()
@@ -325,14 +338,25 @@ local function GetWantedMap()
     return wanted
 end
 
-local function FindWantedCards(wantedMap)
+local function CardMatchesWanted(card, wantedMap)
+    for _, d in ipairs(card:GetDescendants()) do
+        if d:IsA("TextLabel") and d.Visible then
+            local t = string.lower((d.Text or ""):gsub("^%s+",""):gsub("%s+$",""))
+            if wantedMap[t] then return true end
+        end
+    end
+    return false
+end
+
+local function FindAllPetCards()
     local cards, seen = {}, {}
-    for _, v in ipairs(Player.PlayerGui:GetDescendants()) do
+    for _, v in ipairs(IterateGameObjects()) do
         if v:IsA("TextLabel") and v.Visible then
-            local txt = (v.Text or ""):gsub("^%s+", ""):gsub("%s+$", "")
-            if wantedMap[string.lower(txt)] then
+            local txt = (v.Text or ""):gsub("^%s+",""):gsub("%s+$","")
+            if txt ~= "" and not txt:find("Level",1,true) and not txt:find("Evolved",1,true)
+               and txt ~= "X" and #txt <= 32 then
                 local card = GetPetCard(v)
-                if card and not seen[card] and not IsCardSelected(card) then
+                if card and not seen[card] then
                     seen[card] = true
                     table.insert(cards, card)
                 end
@@ -340,6 +364,33 @@ local function FindWantedCards(wantedMap)
         end
     end
     return cards
+end
+
+-- ===== CLICK =====
+
+local function ClickButton(btn)
+    if not btn or not btn.Visible then return false end
+    local pos = btn.AbsolutePosition + btn.AbsoluteSize * 0.5
+    local ok = pcall(function()
+        VirtualUser:ClickButton1(Vector2.new(pos.X, pos.Y))
+    end)
+    return ok
+end
+
+-- ===== HATCH =====
+
+local function pressE(gen)
+    if not Hatching or gen ~= HatchGen then return end
+    if keypress and keyrelease then
+        pcall(function()
+            keypress(0x45); task.wait(0.04); keyrelease(0x45)
+        end)
+    else
+        local VIM = game:GetService("VirtualInputManager")
+        VIM:SendKeyEvent(true, Enum.KeyCode.E, false, game)
+        task.wait(0.04)
+        VIM:SendKeyEvent(false, Enum.KeyCode.E, false, game)
+    end
 end
 
 local function StartAutoHatch()
@@ -362,10 +413,12 @@ local function StopHatch()
     SetStatus("Авто-открытие остановлено")
 end
 
+-- ===== AUTO DELETE =====
+
 local function StartAutoDelete()
     local wanted = GetWantedMap()
     if not next(wanted) then
-        SetStatus("Отметь питомцев [X] для удаления!")
+        SetStatus("Отметь питомцев [X]!")
         return
     end
     if Deleting then return end
@@ -373,110 +426,129 @@ local function StartAutoDelete()
     DeleteGen = DeleteGen + 1
     local gen = DeleteGen
     local unequipDone = false
-    SetStatus("Авто-удаление запущено...")
+    SetStatus("Авто-удаление...")
 
     task.spawn(function()
-        local stuckTicks = 0
+        local stuck = 0
+        local lastCardsInfo = ""
+
         while Deleting and gen == DeleteGen do
             wanted = GetWantedMap()
             if not next(wanted) then
                 Deleting = false
-                SetStatus("Нет отмеченных питомцев")
+                SetStatus("Нет отмеченных")
                 break
             end
 
-            -- 1. Подтверждение YES
+            -- 0) Диалог подтверждения
             local yesBtn = FindButton("YES", true)
             if yesBtn then
                 ClickButton(yesBtn)
-                task.wait(0.45)
-                stuckTicks = 0
+                task.wait(0.5)
+                stuck = 0
                 continue
             end
 
-            -- 2. Кнопка Delete (N)
+            -- 1) Кнопка Delete (N)
             local delBtn = FindButton("Delete (")
             if delBtn then
                 local txt = GetBtnText(delBtn)
                 local num = tonumber(txt:match("%((%d+)%)")) or 0
                 if num > 0 then
+                    SetStatus("Удаляю " .. num .. " ...")
                     ClickButton(delBtn)
-                    task.wait(0.35)
-                    stuckTicks = 0
+                    task.wait(0.4)
+                    stuck = 0
                     continue
                 end
             end
 
-            -- 3. Вход в Mass Delete
-            if not delBtn then
-                local massBtn = FindButton("Mass Delete")
-                if massBtn then
-                    if not unequipDone then
-                        local unequipBtn = FindButton("Unequip All")
-                        if unequipBtn then
-                            ClickButton(unequipBtn)
-                            task.wait(0.25)
-                        end
-                        unequipDone = true
+            -- 2) В режиме Mass Delete?
+            local selectAll = FindButton("Select All")
+            local inMass = (selectAll ~= nil) or (delBtn ~= nil)
+            if inMass then
+                local cards = FindAllPetCards()
+                local matched = 0
+                for _, card in ipairs(cards) do
+                    if not Deleting or gen ~= DeleteGen then break end
+                    if CardMatchesWanted(card, wanted) then
+                        ClickButton(card)
+                        matched = matched + 1
+                        task.wait(0.12)
                     end
-                    ClickButton(massBtn)
-                    task.wait(0.35)
-                    stuckTicks = 0
+                end
+                lastCardsInfo = "C:"..#cards.." M:"..matched
+                if matched > 0 then
+                    SetStatus("Выбрано: "..matched.." ("..lastCardsInfo..")")
+                    task.wait(0.3)
+                    stuck = 0
                     continue
-                else
-                    local petsTab = FindButton("Pets")
-                    if petsTab then
-                        ClickButton(petsTab)
+                end
+
+                -- нет нужных на странице — листаем
+                local pageTxt = FindLabelText("Page ")
+                local cur, total = 1, 1
+                if pageTxt then
+                    cur = tonumber(pageTxt:match("Page%s*(%d+)")) or 1
+                    total = tonumber(pageTxt:match("/(%d+)")) or 1
+                end
+                if cur < total then
+                    local nxt = FindButton("NEXT")
+                    if nxt then
+                        ClickButton(nxt)
                         task.wait(0.35)
+                        stuck = stuck + 1
+                        if stuck > total + 2 then
+                            local c = FindButton("Cancel")
+                            if c then ClickButton(c) end
+                            Deleting = false
+                            SetStatus("Готово (страниц мало)")
+                            break
+                        end
                         continue
                     end
                 end
+
+                -- закончили
+                local c = FindButton("Cancel")
+                if c then ClickButton(c) end
+                Deleting = false
+                SetStatus("Готово! "..lastCardsInfo)
+                break
             end
 
-            -- 4. Клик по нужным карточкам
-            local cards = FindWantedCards(wanted)
-            if #cards > 0 then
-                for _, card in ipairs(cards) do
-                    if not Deleting or gen ~= DeleteGen then break end
-                    ClickButton(card)
-                    task.wait(0.15)
+            -- 3) Войти в Mass Delete
+            local massBtn = FindButton("Mass Delete")
+            if massBtn then
+                if not unequipDone then
+                    local ue = FindButton("Unequip All")
+                    if ue then ClickButton(ue); task.wait(0.25) end
+                    unequipDone = true
                 end
-                stuckTicks = 0
+                ClickButton(massBtn)
+                task.wait(0.4)
+                stuck = 0
                 continue
             end
 
-            -- 5. Листание страниц
-            local pageText = FindLabelText("Page ")
-            local curPage, totalPages = 1, 1
-            if pageText then
-                curPage = tonumber(pageText:match("Page%s*(%d+)")) or 1
-                totalPages = tonumber(pageText:match("/(%d+)")) or 1
+            -- 4) Открыть вкладку Pets
+            local petsTab = FindButton("Pets")
+            if petsTab then
+                ClickButton(petsTab)
+                task.wait(0.35)
+                stuck = 0
+                continue
             end
 
-            if curPage < totalPages then
-                local nextBtn = FindButton("NEXT")
-                if nextBtn then
-                    ClickButton(nextBtn)
-                    task.wait(0.35)
-                    stuckTicks = stuckTicks + 1
-                    if stuckTicks > totalPages + 2 then
-                        ClickButton(FindButton("Cancel"))
-                        Deleting = false
-                        SetStatus("Авто-удаление завершено")
-                        break
-                    end
-                    continue
-                end
+            -- 5) Ничего не нашли
+            task.wait(0.3)
+            stuck = stuck + 1
+            SetStatus("Жду ITEMS... ("..stuck..") "..lastCardsInfo)
+            if stuck > 30 then
+                Deleting = false
+                SetStatus("Открой ITEMS -> Pets и заново START")
+                break
             end
-
-            -- 6. Выход
-            local cancelBtn = FindButton("Cancel")
-            if cancelBtn then
-                ClickButton(cancelBtn)
-                task.wait(0.2)
-            end
-            Deleting = false
-            SetStatus("Авто-удаление завершено!")
         end
     end)
 end
@@ -486,6 +558,8 @@ local function StopDelete()
     DeleteGen = DeleteGen + 1
     SetStatus("Авто-удаление остановлено")
 end
+
+-- ===== UI TABS =====
 
 local function ShowHatch()
     Clear()
@@ -533,7 +607,7 @@ local function ShowDelete()
         end)
     end
 
-    Label("ПИТОМЦЫ ДЛЯ УДАЛЕНИЯ ([X] = удалять)")
+    Label("ПИТОМЦЫ ([X] = удалять)")
     for _,pet in ipairs(Pets[DeleteEgg] or {}) do
         local key = DeleteEgg.."|"..pet
         local selected = DeleteSelected[key] == true
@@ -552,4 +626,4 @@ BindClick(HatchTab, ShowHatch)
 BindClick(DeleteTab, ShowDelete)
 
 ShowHatch()
-print("MUSCLE WARRIORS v3.4 LOADED")
+print("MUSCLE WARRIORS v3.5 LOADED")
