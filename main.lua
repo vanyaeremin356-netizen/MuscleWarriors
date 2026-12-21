@@ -1,4 +1,4 @@
--- MUSCLE WARRIORS v3.9
+-- MUSCLE WARRIORS v4.0 (Fixed ScrollingFrame .Text crash)
 local Players = game:GetService("Players")
 local UIS = game:GetService("UserInputService")
 local VirtualUser = game:GetService("VirtualUser")
@@ -39,7 +39,7 @@ local Maximized = false
 local HatchDelay = 0.5
 
 local GUI = Instance.new("ScreenGui")
-GUI.Name = "MuscleWarriorsV39"
+GUI.Name = "MuscleWarriorsV40"
 GUI.ResetOnSpawn = false
 GUI.DisplayOrder = 10
 GUI.Parent = Player:WaitForChild("PlayerGui")
@@ -96,7 +96,7 @@ Corner(Header)
 local Title = Instance.new("TextLabel")
 Title.Size = UDim2.new(1,-145,1,0)
 Title.Position = UDim2.fromOffset(12,0)
-Title.Text = "MUSCLE WARRIORS v3.9"
+Title.Text = "MUSCLE WARRIORS v4.0"
 Title.TextColor3 = Color3.new(1,1,1)
 Title.Font = Enum.Font.GothamBold
 Title.TextSize = 13
@@ -232,7 +232,7 @@ local function AddButton(text, color, callback)
     return b
 end
 
--- ===== VISIBILITY =====
+-- ===== SAFE VISIBILITY & SEARCH =====
 
 local function IsFromOurGui(v)
     return v == GUI or v:IsDescendantOf(GUI)
@@ -284,13 +284,21 @@ local function CleanText(t)
     return (tostring(t):gsub("%s+", " "):gsub("^%s+", ""):gsub("%s+$", ""))
 end
 
+-- SAFE: GuiObject/ScrollingFrame may not have .Text
+local function GetObjText(obj)
+    if not obj then return "" end
+    local ok, val = pcall(function() return obj.Text end)
+    if ok and type(val) == "string" then return CleanText(val) end
+    return ""
+end
+
 local function GetBtnText(btn)
     if not btn then return "" end
-    local t = CleanText(btn.Text)
+    local t = GetObjText(btn)
     if t == "" and btn:IsA("GuiObject") then
         for _, ch in ipairs(btn:GetDescendants()) do
             if ch:IsA("TextLabel") and IsVisible(ch) then
-                local ct = CleanText(ch.Text)
+                local ct = GetObjText(ch)
                 if ct ~= "" then t = ct; break end
             end
         end
@@ -307,7 +315,7 @@ local function FindButton(textPart, exact)
     for _, v in ipairs(IterateGameObjects()) do
         if IsVisible(v) and IsClickable(v) and v.AbsoluteSize.X > 0 and v.AbsoluteSize.Y > 0 then
             local t = string.lower(GetBtnText(v))
-            if (exact and t == target) or (not exact and string.find(t, target, 1, true)) then
+            if t ~= "" and ((exact and t == target) or (not exact and string.find(t, target, 1, true))) then
                 return v
             end
         end
@@ -498,132 +506,141 @@ local function StartAutoDelete()
     print("[MW] === AUTO DELETE START ===")
 
     task.spawn(function()
-        local stuck = 0
-        local lastInfo = ""
+        local ok, err = pcall(function()
+            local stuck = 0
+            local lastInfo = ""
 
-        while Deleting and gen == DeleteGen do
-            wanted = GetWantedMap()
-            if not next(wanted) then
-                Deleting = false
-                print("[MW] wanted empty")
-                break
-            end
-
-            local yesBtn = FindButton("YES", true)
-            if yesBtn then
-                print("[MW] found YES")
-                ClickButton(yesBtn)
-                task.wait(0.55)
-                stuck = 0
-                continue
-            end
-
-            local delBtn = FindButton("Delete (")
-            if delBtn then
-                local txt = GetBtnText(delBtn)
-                local num = tonumber(txt:match("%((%d+)%)")) or 0
-                print("[MW] found Delete btn text="..txt.." num="..num)
-                if num > 0 then
-                    ClickButton(delBtn)
-                    task.wait(0.5)
-                    stuck = 0
-                    continue
+            while Deleting and gen == DeleteGen do
+                wanted = GetWantedMap()
+                if not next(wanted) then
+                    Deleting = false
+                    print("[MW] wanted empty")
+                    break
                 end
-            end
 
-            local selectAll = FindButton("Select All")
-            local inMass = (selectAll ~= nil) or (delBtn ~= nil)
-            if inMass then
-                print("[MW] in mass delete mode")
-                local cards = FindAllPetCards()
-                local matched = 0
-                for _, card in ipairs(cards) do
-                    if not Deleting or gen ~= DeleteGen then break end
-                    if CardMatchesWanted(card, wanted) and not IsCardSelected(card) then
-                        print("[MW] clicking card for pet")
-                        ClickButton(card)
-                        matched = matched + 1
-                        task.wait(0.18)
-                    end
-                end
-                lastInfo = "C:"..#cards.." M:"..matched
-                if matched > 0 then
-                    print("[MW] selected "..matched.." ("..lastInfo..")")
-                    task.wait(0.35)
+                local yesBtn = FindButton("YES", true)
+                if yesBtn then
+                    print("[MW] found YES")
+                    ClickButton(yesBtn)
+                    task.wait(0.55)
                     stuck = 0
                     continue
                 end
 
-                local pageTxt = FindLabelText("Page ")
-                local cur, total = 1, 1
-                if pageTxt then
-                    cur = tonumber(pageTxt:match("Page%s*(%d+)")) or 1
-                    total = tonumber(pageTxt:match("/(%d+)")) or 1
-                end
-                if cur < total then
-                    local nxt = FindButton("NEXT")
-                    if nxt then
-                        print("[MW] NEXT page")
-                        ClickButton(nxt)
-                        task.wait(0.4)
-                        stuck = stuck + 1
-                        if stuck > total + 2 then
-                            local c = FindButton("Cancel")
-                            if c then ClickButton(c) end
-                            Deleting = false
-                            break
-                        end
+                local delBtn = FindButton("Delete (")
+                if delBtn then
+                    local txt = GetBtnText(delBtn)
+                    local num = tonumber(txt:match("%((%d+)%)")) or 0
+                    print("[MW] found Delete btn text="..txt.." num="..num)
+                    if num > 0 then
+                        ClickButton(delBtn)
+                        task.wait(0.5)
+                        stuck = 0
                         continue
                     end
                 end
 
-                local c = FindButton("Cancel")
-                if c then ClickButton(c) end
-                Deleting = false
-                print("[MW] DONE "..lastInfo)
-                break
-            end
+                local selectAll = FindButton("Select All")
+                local inMass = (selectAll ~= nil) or (delBtn ~= nil)
+                if inMass then
+                    print("[MW] in mass delete mode")
+                    local cards = FindAllPetCards()
+                    local matched = 0
+                    for _, card in ipairs(cards) do
+                        if not Deleting or gen ~= DeleteGen then break end
+                        if CardMatchesWanted(card, wanted) and not IsCardSelected(card) then
+                            print("[MW] clicking card for pet")
+                            ClickButton(card)
+                            matched = matched + 1
+                            task.wait(0.18)
+                        end
+                    end
+                    lastInfo = "C:"..#cards.." M:"..matched
+                    if matched > 0 then
+                        print("[MW] selected "..matched.." ("..lastInfo..")")
+                        task.wait(0.35)
+                        stuck = 0
+                        continue
+                    end
 
-            local massBtn = FindButton("Mass Delete")
-            if massBtn then
-                print("[MW] found Mass Delete")
-                if not unequipDone then
-                    local ue = FindButton("Unequip All")
-                    if ue then ClickButton(ue); task.wait(0.3) end
-                    unequipDone = true
+                    local pageTxt = FindLabelText("Page ")
+                    local cur, total = 1, 1
+                    if pageTxt then
+                        cur = tonumber(pageTxt:match("Page%s*(%d+)")) or 1
+                        total = tonumber(pageTxt:match("/(%d+)")) or 1
+                    end
+                    if cur < total then
+                        local nxt = FindButton("NEXT")
+                        if nxt then
+                            print("[MW] NEXT page")
+                            ClickButton(nxt)
+                            task.wait(0.4)
+                            stuck = stuck + 1
+                            if stuck > total + 2 then
+                                local c = FindButton("Cancel")
+                                if c then ClickButton(c) end
+                                Deleting = false
+                                break
+                            end
+                            continue
+                        end
+                    end
+
+                    local c = FindButton("Cancel")
+                    if c then ClickButton(c) end
+                    Deleting = false
+                    print("[MW] DONE "..lastInfo)
+                    break
                 end
-                ClickButton(massBtn)
-                task.wait(0.5)
-                stuck = 0
-                continue
+
+                local massBtn = FindButton("Mass Delete")
+                if massBtn then
+                    print("[MW] found Mass Delete")
+                    if not unequipDone then
+                        local ue = FindButton("Unequip All")
+                        if ue then ClickButton(ue); task.wait(0.3) end
+                        unequipDone = true
+                    end
+                    ClickButton(massBtn)
+                    task.wait(0.5)
+                    stuck = 0
+                    continue
+                end
+
+                local petsTab = FindButton("Pets")
+                if petsTab then
+                    print("[MW] found Pets tab")
+                    ClickButton(petsTab)
+                    task.wait(0.4)
+                    stuck = 0
+                    continue
+                end
+
+                task.wait(0.3)
+                stuck = stuck + 1
+                print("[MW] waiting, stuck="..stuck)
+                if stuck > 30 then
+                    Deleting = false
+                    print("[MW] nothing found, abort")
+                    break
+                end
             end
 
-            local petsTab = FindButton("Pets")
-            if petsTab then
-                print("[MW] found Pets tab")
-                ClickButton(petsTab)
-                task.wait(0.4)
-                stuck = 0
-                continue
-            end
-
-            task.wait(0.3)
-            stuck = stuck + 1
-            print("[MW] waiting, stuck="..stuck)
-            if stuck > 30 then
-                Deleting = false
-                print("[MW] nothing found, abort")
-                break
-            end
+            Main.Visible = true
+            Mini.Visible = false
+            Mini.Text = "M"
+            Mini.TextSize = 16
+            Mini.BackgroundColor3 = Color3.fromRGB(112,78,210)
+            SetStatus("Готово "..lastInfo)
+            print("[MW] === AUTO DELETE END ===")
+        end)
+        if not ok then
+            warn("[MW] AutoDelete error: "..tostring(err))
+            Deleting = false
+            Main.Visible = true
+            Mini.Visible = false
+            SetStatus("Ошибка: "..tostring(err))
         end
-
-        Main.Visible = true
-        Mini.Visible = false
-        Mini.Text = "M"
-        Mini.TextSize = 16
-        Mini.BackgroundColor3 = Color3.fromRGB(112,78,210)
-        SetStatus("Готово "..lastInfo)
-        print("[MW] === AUTO DELETE END ===")
     end)
 end
 
@@ -719,4 +736,4 @@ BindClick(HatchTab, ShowHatch)
 BindClick(DeleteTab, ShowDelete)
 
 ShowHatch()
-print("MUSCLE WARRIORS v3.9 LOADED")
+print("MUSCLE WARRIORS v4.0 LOADED")
