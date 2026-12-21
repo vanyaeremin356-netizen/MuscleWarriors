@@ -1,11 +1,12 @@
 
--- MUSCLE WARRIORS v2.0
--- Movable GUI / Minimize / Maximize / Close
+-- MUSCLE WARRIORS v2.1
+-- Mobile GUI
 
 local Players = game:GetService("Players")
 local UIS = game:GetService("UserInputService")
 
 local Player = Players.LocalPlayer
+
 local Eggs = {
     "Blue Crystal",
     "Green Crystal",
@@ -23,25 +24,27 @@ local Eggs = {
 local SelectedEgg = Eggs[1]
 local Running = false
 local Count = 0
+local Delay = 0.5
 
 local GUI = Instance.new("ScreenGui")
-GUI.Name = "MuscleWarriorsV2"
+GUI.Name = "MuscleWarriorsV21"
 GUI.ResetOnSpawn = false
 GUI.Parent = Player:WaitForChild("PlayerGui")
 
 local Main = Instance.new("Frame")
-Main.Size = UDim2.fromOffset(300, 330)
-Main.Position = UDim2.new(0.5, -150, 0.5, -165)
-Main.BackgroundColor3 = Color3.fromRGB(25, 27, 38)
+Main.Size = UDim2.fromOffset(310, 360)
+Main.Position = UDim2.new(0.5, -155, 0.5, -180)
+Main.BackgroundColor3 = Color3.fromRGB(25, 27, 40)
 Main.BorderSizePixel = 0
 Main.Active = true
 Main.Parent = GUI
 
-local function Button(parent, text, size, pos, color)
+local function MakeButton(parent, text, pos, size, color)
     local b = Instance.new("TextButton")
-    b.Size = size
     b.Position = pos
+    b.Size = size
     b.Text = text
+    b.TextSize = 15
     b.TextColor3 = Color3.new(1,1,1)
     b.BackgroundColor3 = color
     b.Parent = parent
@@ -49,78 +52,94 @@ local function Button(parent, text, size, pos, color)
 end
 
 local Header = Instance.new("Frame")
-Header.Size = UDim2.new(1,0,0,42)
-Header.BackgroundColor3 = Color3.fromRGB(42,48,68)
+Header.Size = UDim2.new(1,0,0,45)
+Header.BackgroundColor3 = Color3.fromRGB(45,55,80)
 Header.Parent = Main
 
 local Title = Instance.new("TextLabel")
-Title.Size = UDim2.new(1,-120,1,0)
+Title.Size = UDim2.new(1,-135,1,0)
 Title.Text = "MUSCLE WARRIORS"
 Title.TextColor3 = Color3.new(1,1,1)
+Title.TextSize = 15
 Title.BackgroundTransparency = 1
 Title.Parent = Header
 
-local Min = Button(Header,"−",UDim2.fromOffset(38,35),UDim2.new(1,-120,0,3),Color3.fromRGB(65,75,95))
-local Max = Button(Header,"□",UDim2.fromOffset(38,35),UDim2.new(1,-80,0,3),Color3.fromRGB(65,75,95))
-local Close = Button(Header,"X",UDim2.fromOffset(38,35),UDim2.new(1,-40,0,3),Color3.fromRGB(170,45,45))
+local Min = MakeButton(Header,"−",UDim2.new(1,-130,0,5),UDim2.fromOffset(38,35),Color3.fromRGB(65,75,100))
+local Max = MakeButton(Header,"□",UDim2.new(1,-88,0,5),UDim2.fromOffset(38,35),Color3.fromRGB(65,75,100))
+local Close = MakeButton(Header,"X",UDim2.new(1,-45,0,5),UDim2.fromOffset(38,35),Color3.fromRGB(180,45,45))
 
-local Mini = Button(GUI,"M",UDim2.fromOffset(55,55),UDim2.new(0,15,0.5,0),Color3.fromRGB(45,100,210))
-Mini.Visible = false
-
--- Window dragging
+-- Mobile dragging
 local dragging = false
-local dragStart, startPos
+local dragInput
+local dragStart
+local startPos
 
 Header.InputBegan:Connect(function(input)
-    if input.UserInputType == Enum.UserInputType.MouseButton1
-    or input.UserInputType == Enum.UserInputType.Touch then
+    if input.UserInputType == Enum.UserInputType.Touch
+    or input.UserInputType == Enum.UserInputType.MouseButton1 then
         dragging = true
         dragStart = input.Position
         startPos = Main.Position
+
+        input.Changed:Connect(function()
+            if input.UserInputState == Enum.UserInputState.End then
+                dragging = false
+            end
+        end)
+    end
+end)
+
+Header.InputChanged:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.Touch
+    or input.UserInputType == Enum.UserInputType.MouseMovement then
+        dragInput = input
     end
 end)
 
 UIS.InputChanged:Connect(function(input)
-    if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement
-    or input.UserInputType == Enum.UserInputType.Touch) then
+    if dragging and input == dragInput then
         local delta = input.Position - dragStart
         Main.Position = UDim2.new(
-            startPos.X.Scale, startPos.X.Offset + delta.X,
-            startPos.Y.Scale, startPos.Y.Offset + delta.Y
+            startPos.X.Scale,
+            startPos.X.Offset + delta.X,
+            startPos.Y.Scale,
+            startPos.Y.Offset + delta.Y
         )
     end
 end)
 
-UIS.InputEnded:Connect(function(input)
-    if input.UserInputType == Enum.UserInputType.MouseButton1
-    or input.UserInputType == Enum.UserInputType.Touch then
-        dragging = false
-    end
-end)
+-- Mini icon
+local Mini = MakeButton(
+    GUI, "M",
+    UDim2.new(0,15,0.5,0),
+    UDim2.fromOffset(55,55),
+    Color3.fromRGB(45,110,220)
+)
+Mini.Visible = false
 
--- Minimize
 Min.MouseButton1Click:Connect(function()
     Main.Visible = false
     Mini.Visible = true
 end)
 
 Mini.MouseButton1Click:Connect(function()
-    Mini.Visible = false
     Main.Visible = true
+    Mini.Visible = false
 end)
 
--- Maximize
+-- Fullscreen
 local maximized = false
 local oldSize = Main.Size
 local oldPosition = Main.Position
 
 Max.MouseButton1Click:Connect(function()
     maximized = not maximized
+
     if maximized then
         oldSize = Main.Size
         oldPosition = Main.Position
-        Main.Size = UDim2.fromScale(0.95,0.9)
-        Main.Position = UDim2.fromScale(0.025,0.05)
+        Main.Size = UDim2.fromScale(0.96,0.9)
+        Main.Position = UDim2.fromScale(0.02,0.05)
     else
         Main.Size = oldSize
         Main.Position = oldPosition
@@ -133,10 +152,13 @@ Close.MouseButton1Click:Connect(function()
     GUI:Destroy()
 end)
 
--- Egg selection
-local Select = Button(Main,SelectedEgg.." ▼",
-    UDim2.new(0.9,0,0,42),UDim2.new(0.05,0,0,65),
-    Color3.fromRGB(55,65,90))
+-- Egg selector
+local Select = MakeButton(
+    Main, SelectedEgg.." ▼",
+    UDim2.new(0.05,0,0,70),
+    UDim2.new(0.9,0,0,45),
+    Color3.fromRGB(55,70,100)
+)
 
 local index = 1
 
@@ -146,18 +168,33 @@ Select.MouseButton1Click:Connect(function()
     Select.Text = SelectedEgg.." ▼"
 end)
 
--- Start / Stop
-local Start = Button(Main,"START AUTO HATCH",
-    UDim2.new(0.9,0,0,45),UDim2.new(0.05,0,0,125),
-    Color3.fromRGB(35,145,75))
+-- Delay display
+local DelayLabel = Instance.new("TextLabel")
+DelayLabel.Position = UDim2.new(0,0,0,125)
+DelayLabel.Size = UDim2.new(1,0,0,35)
+DelayLabel.Text = "Delay: 0.5 seconds"
+DelayLabel.TextColor3 = Color3.new(1,1,1)
+DelayLabel.BackgroundTransparency = 1
+DelayLabel.Parent = Main
 
-local Stop = Button(Main,"STOP",
-    UDim2.new(0.9,0,0,45),UDim2.new(0.05,0,0,180),
-    Color3.fromRGB(170,45,45))
+-- Start / Stop
+local Start = MakeButton(
+    Main, "START AUTO HATCH",
+    UDim2.new(0.05,0,0,170),
+    UDim2.new(0.9,0,0,48),
+    Color3.fromRGB(35,145,75)
+)
+
+local Stop = MakeButton(
+    Main, "STOP",
+    UDim2.new(0.05,0,0,230),
+    UDim2.new(0.9,0,0,48),
+    Color3.fromRGB(175,45,45)
+)
 
 local Counter = Instance.new("TextLabel")
+Counter.Position = UDim2.new(0,0,0,290)
 Counter.Size = UDim2.new(1,0,0,40)
-Counter.Position = UDim2.new(0,0,0,245)
 Counter.Text = "Opened: 0"
 Counter.TextColor3 = Color3.new(1,1,1)
 Counter.BackgroundTransparency = 1
@@ -173,4 +210,4 @@ Stop.MouseButton1Click:Connect(function()
     Counter.Text = "Stopped | Opened: "..Count
 end)
 
-print("Muscle Warriors v2.0 loaded")
+print("Muscle Warriors v2.1 loaded")
