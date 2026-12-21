@@ -1,4 +1,4 @@
--- MUSCLE WARRIORS v3.6 (Delta - fixed overlap + VIM click)
+-- MUSCLE WARRIORS v3.7
 local Players = game:GetService("Players")
 local UIS = game:GetService("UserInputService")
 local VirtualUser = game:GetService("VirtualUser")
@@ -39,7 +39,7 @@ local Maximized = false
 local HatchDelay = 0.5
 
 local GUI = Instance.new("ScreenGui")
-GUI.Name = "MuscleWarriorsV36"
+GUI.Name = "MuscleWarriorsV37"
 GUI.ResetOnSpawn = false
 GUI.DisplayOrder = 10
 GUI.Parent = Player:WaitForChild("PlayerGui")
@@ -96,7 +96,7 @@ Corner(Header)
 local Title = Instance.new("TextLabel")
 Title.Size = UDim2.new(1,-145,1,0)
 Title.Position = UDim2.fromOffset(12,0)
-Title.Text = "MUSCLE WARRIORS v3.6"
+Title.Text = "MUSCLE WARRIORS v3.7"
 Title.TextColor3 = Color3.new(1,1,1)
 Title.Font = Enum.Font.GothamBold
 Title.TextSize = 13
@@ -112,9 +112,7 @@ local function Drag(object, handle)
     local active, start, position = false, nil, nil
     handle.InputBegan:Connect(function(input)
         if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then
-            active = true
-            start = input.Position
-            position = object.Position
+            active = true; start = input.Position; position = object.Position
         end
     end)
     UIS.InputChanged:Connect(function(input)
@@ -136,28 +134,13 @@ Mini.Visible = false
 Mini.TextSize = 16
 Drag(Mini, Mini)
 
-local function RestoreMini()
-    Mini.Text = "M"
-    Mini.BackgroundColor3 = Color3.fromRGB(112,78,210)
-end
-
-local function SetRunningMini()
-    Mini.Text = "STOP"
-    Mini.TextSize = 14
-    Mini.BackgroundColor3 = Color3.fromRGB(190,45,60)
-end
-
 BindClick(Min, function() Main.Visible = false; Mini.Visible = true end)
-
 BindClick(Mini, function()
     if Deleting or Hatching then
         Hatching = false; Deleting = false
         HatchGen = HatchGen + 1; DeleteGen = DeleteGen + 1
-        RestoreMini()
-        Status.Text = "Остановлено"
     end
-    Main.Visible = true
-    Mini.Visible = false
+    Main.Visible = true; Mini.Visible = false
 end)
 
 local oldSize, oldPosition = Main.Size, Main.Position
@@ -173,13 +156,9 @@ BindClick(Max, function()
 end)
 
 local function StopAll()
-    Hatching = false
-    Deleting = false
-    HatchGen = HatchGen + 1
-    DeleteGen = DeleteGen + 1
-    RestoreMini()
+    Hatching = false; Deleting = false
+    HatchGen = HatchGen + 1; DeleteGen = DeleteGen + 1
 end
-
 BindClick(Close, function() StopAll(); GUI:Destroy() end)
 
 local HatchTab = Button(Main,"AUTO HATCH",UDim2.new(0.04,0,0,60),UDim2.new(0.44,0,0,38),Color3.fromRGB(105,75,175))
@@ -201,10 +180,7 @@ local StopAllBtn = Button(Main, "STOP ALL", UDim2.new(1,-94,0,102), UDim2.fromOf
 StopAllBtn.TextSize = 12
 BindClick(StopAllBtn, function() StopAll(); Status.Text = "Всё остановлено" end)
 
-local function SetStatus(txt)
-    Status.Text = txt
-    pcall(function() print("[MW] "..txt) end)
-end
+local function SetStatus(txt) Status.Text = txt end
 
 local Content = Instance.new("ScrollingFrame")
 Content.Position = UDim2.fromOffset(12,132)
@@ -222,10 +198,8 @@ Content.Parent = Main
 Corner(Content)
 
 local Padding = Instance.new("UIPadding")
-Padding.PaddingTop = UDim.new(0,8)
-Padding.PaddingLeft = UDim.new(0,8)
-Padding.PaddingRight = UDim.new(0,8)
-Padding.PaddingBottom = UDim.new(0,8)
+Padding.PaddingTop = UDim.new(0,8); Padding.PaddingLeft = UDim.new(0,8)
+Padding.PaddingRight = UDim.new(0,8); Padding.PaddingBottom = UDim.new(0,8)
 Padding.Parent = Content
 
 local Layout = Instance.new("UIListLayout")
@@ -258,7 +232,7 @@ local function AddButton(text, color, callback)
     return b
 end
 
--- ===== GAME GUI SEARCH =====
+-- ===== SEARCH GAME UI =====
 
 local function GetRoots()
     local roots = {Player.PlayerGui}
@@ -390,25 +364,47 @@ local function FindAllPetCards()
     return cards
 end
 
--- ===== CLICK =====
+-- ===== ROBUST CLICK =====
 
 local function ClickButton(btn)
     if not btn or not btn.Visible then return false end
-    local ap = btn.AbsolutePosition
-    local as = btn.AbsoluteSize
-    if as.X < 1 or as.Y < 1 then return false end
-    local pos = ap + as * 0.5
-    if pos.X < 0 or pos.Y < 0 then return false end
 
-    local sent = false
-    pcall(function()
-        VIM:SendMouseButtonEvent(pos.X, pos.Y, 0, true, game, 1)
-        task.wait(0.03)
-        VIM:SendMouseButtonEvent(pos.X, pos.Y, 0, false, game, 1)
-        sent = true
-    end)
-    task.wait(0.05)
-    return sent
+    -- 1) getconnections - прямой вызов функций
+    local fired = false
+    if getconnections then
+        for _, sigName in ipairs({"MouseButton1Click","Activated","MouseButton1Down","MouseButton1Up"}) do
+            local sig = btn[sigName]
+            if sig then
+                local ok, conns = pcall(getconnections, sig)
+                if ok and conns and #conns > 0 then
+                    for _, conn in ipairs(conns) do
+                        if conn.Function then
+                            pcall(function() task.spawn(conn.Function) end)
+                            fired = true
+                        end
+                    end
+                end
+            end
+        end
+    end
+
+    -- 2) firesignal (Delta)
+    if not fired and firesignal then
+        local ok = pcall(function() firesignal(btn.MouseButton1Click) end)
+        if ok then fired = true end
+    end
+
+    -- 3) VirtualUser - настоящий ввод (триггерит InputBegan)
+    if not fired then
+        local pos = btn.AbsolutePosition + btn.AbsoluteSize * 0.5
+        pcall(function()
+            VirtualUser:CaptureController()
+            VirtualUser:ClickButton1(pos)
+        end)
+    end
+
+    task.wait(0.08)
+    return fired
 end
 
 -- ===== HATCH =====
@@ -428,8 +424,7 @@ end
 
 local function StartAutoHatch()
     if Hatching then return end
-    Hatching = true
-    HatchGen = HatchGen + 1
+    Hatching = true; HatchGen = HatchGen + 1
     local gen = HatchGen
     SetStatus("Авто-открытие: " .. HatchEgg)
     task.spawn(function()
@@ -441,8 +436,7 @@ local function StartAutoHatch()
 end
 
 local function StopHatch()
-    Hatching = false
-    HatchGen = HatchGen + 1
+    Hatching = false; HatchGen = HatchGen + 1
     SetStatus("Авто-открытие остановлено")
 end
 
@@ -455,51 +449,56 @@ local function StartAutoDelete()
         return
     end
     if Deleting then return end
-    Deleting = true
-    DeleteGen = DeleteGen + 1
+    Deleting = true; DeleteGen = DeleteGen + 1
     local gen = DeleteGen
     local unequipDone = false
 
-    -- Свернуть наш GUI, чтобы не перекрывать окно ITEMS игры
+    -- Полностью скрываем наш GUI чтобы ничего не мешало
     Main.Visible = false
-    Mini.Visible = true
-    SetRunningMini()
-    print("[MW] Auto-Delete started, GUI minimized")
+    Mini.Visible = false
+
+    print("[MW] === AUTO DELETE START ===")
 
     task.spawn(function()
         local stuck = 0
         local lastInfo = ""
+        local lastAction = ""
 
         while Deleting and gen == DeleteGen do
             wanted = GetWantedMap()
             if not next(wanted) then
                 Deleting = false
-                print("[MW] Wanted list empty")
+                print("[MW] wanted empty")
                 break
             end
 
+            -- YES в диалоге подтверждения
             local yesBtn = FindButton("YES", true)
             if yesBtn then
-                print("[MW] YES ->", yesBtn:GetFullName())
+                lastAction = "YES"
+                print("[MW] clicked YES")
                 ClickButton(yesBtn)
                 task.wait(0.55)
                 stuck = 0
                 continue
             end
 
+            -- Delete (N)
             local delBtn = FindButton("Delete (")
             if delBtn then
                 local txt = GetBtnText(delBtn)
-                local num = tonumber(txt:match("%((%d+)%)")) or 0
+                local num = tonumber(txt:match("Delete%s*%(%s*(%d+)%s*%)")) or 0
                 if num > 0 then
-                    SetStatus("Удаляю " .. num .. "...")
+                    lastAction = "Delete("..num..")"
+                    print("[MW] clicked Delete ("..num..")")
                     ClickButton(delBtn)
-                    task.wait(0.45)
+                    task.wait(0.5)
                     stuck = 0
                     continue
                 end
             end
 
+            -- Mass Delete mode
             local selectAll = FindButton("Select All")
             local inMass = (selectAll ~= nil) or (delBtn ~= nil)
             if inMass then
@@ -515,12 +514,13 @@ local function StartAutoDelete()
                 end
                 lastInfo = "C:"..#cards.." M:"..matched
                 if matched > 0 then
-                    SetStatus("Выбрано: "..matched.." ("..lastInfo..")")
+                    print("[MW] selected "..matched.." pets ("..lastInfo..")")
                     task.wait(0.35)
                     stuck = 0
                     continue
                 end
 
+                -- Пагинация
                 local pageTxt = FindLabelText("Page ")
                 local cur, total = 1, 1
                 if pageTxt then
@@ -530,8 +530,9 @@ local function StartAutoDelete()
                 if cur < total then
                     local nxt = FindButton("NEXT")
                     if nxt then
+                        print("[MW] NEXT page")
                         ClickButton(nxt)
-                        task.wait(0.35)
+                        task.wait(0.4)
                         stuck = stuck + 1
                         if stuck > total + 2 then
                             local c = FindButton("Cancel")
@@ -546,58 +547,78 @@ local function StartAutoDelete()
                 local c = FindButton("Cancel")
                 if c then ClickButton(c) end
                 Deleting = false
-                print("[MW] Done, "..lastInfo)
+                print("[MW] DONE "..lastInfo)
                 break
             end
 
+            -- Mass Delete кнопка
             local massBtn = FindButton("Mass Delete")
             if massBtn then
                 if not unequipDone then
                     local ue = FindButton("Unequip All")
-                    if ue then ClickButton(ue); task.wait(0.25) end
+                    if ue then ClickButton(ue); task.wait(0.3) end
                     unequipDone = true
                 end
-                print("[MW] Mass Delete ->", massBtn:GetFullName())
+                print("[MW] clicked Mass Delete")
                 ClickButton(massBtn)
-                task.wait(0.45)
+                task.wait(0.5)
                 stuck = 0
                 continue
             end
 
+            -- Pets tab
             local petsTab = FindButton("Pets")
             if petsTab then
+                print("[MW] clicked Pets tab")
                 ClickButton(petsTab)
-                task.wait(0.35)
+                task.wait(0.4)
                 stuck = 0
                 continue
             end
 
             task.wait(0.3)
             stuck = stuck + 1
-            if stuck > 25 then
+            if stuck > 30 then
                 Deleting = false
-                print("[MW] Nothing found, stop")
+                print("[MW] nothing found, abort")
                 break
             end
         end
 
         -- Восстановить GUI
-        RestoreMini()
         Main.Visible = true
         Mini.Visible = false
+        SetStatus("Готово: "..lastAction.." "..lastInfo)
+        print("[MW] === AUTO DELETE END ===")
     end)
 end
 
 local function StopDelete()
-    Deleting = false
-    DeleteGen = DeleteGen + 1
-    RestoreMini()
-    Main.Visible = true
-    Mini.Visible = false
+    Deleting = false; DeleteGen = DeleteGen + 1
+    Main.Visible = true; Mini.Visible = false
     SetStatus("Авто-удаление остановлено")
 end
 
--- ===== UI TABS =====
+-- ===== DUMP (для дебага) =====
+
+local function DumpButtons()
+    print("[MW] === DUMP BUTTONS ===")
+    local count = 0
+    for _, v in ipairs(IterateGameObjects()) do
+        if v.Visible and IsClickable(v) and v.AbsoluteSize.X > 5 and v.AbsoluteSize.Y > 5 then
+            local txt = GetBtnText(v)
+            local pos = v.AbsolutePosition
+            local sz = v.AbsoluteSize
+            print(string.format("[MW] btn text='%s' pos=(%d,%d) size=(%d,%d) class=%s",
+                tostring(txt), pos.X, pos.Y, sz.X, sz.Y, v.ClassName))
+            count = count + 1
+            if count > 40 then break end
+        end
+    end
+    print("[MW] total: "..count)
+end
+
+-- ===== UI =====
 
 local function ShowHatch()
     Clear()
@@ -607,13 +628,11 @@ local function ShowHatch()
         HatchDelay = (HatchDelay == 0.5 and 1.0) or (HatchDelay == 1.0 and 0.25) or 0.5
         ShowHatch()
     end)
-
     Label("ВЫБЕРИ КРИСТАЛЛ")
     for _,egg in ipairs(Eggs) do
         local col = (HatchEgg == egg) and Color3.fromRGB(45,135,80) or Color3.fromRGB(48,53,82)
         AddButton((HatchEgg == egg and "[X] " or "[ ] ")..egg, col, function()
-            HatchEgg = egg
-            ShowHatch()
+            HatchEgg = egg; ShowHatch()
         end)
     end
 end
@@ -622,13 +641,13 @@ local function ShowDelete()
     Clear()
     AddButton("START AUTO DELETE", Color3.fromRGB(45,135,80), function() StartAutoDelete() end)
     AddButton("STOP AUTO DELETE", Color3.fromRGB(165,50,60), function() StopDelete() end)
+    AddButton("DUMP BUTTONS (F9)", Color3.fromRGB(90,60,120), function() DumpButtons() end)
 
     local list = Pets[DeleteEgg] or {}
     local allOn = #list > 0
     for _, pet in ipairs(list) do
         if not DeleteSelected[DeleteEgg.."|"..pet] then allOn = false break end
     end
-
     AddButton(allOn and "СНЯТЬ ВЫДЕЛЕНИЕ" or "ВЫБРАТЬ ВСЕХ", Color3.fromRGB(70,75,110), function()
         for _, pet in ipairs(Pets[DeleteEgg] or {}) do
             DeleteSelected[DeleteEgg.."|"..pet] = not allOn
@@ -640,8 +659,7 @@ local function ShowDelete()
     for _,egg in ipairs(Eggs) do
         local col = (DeleteEgg == egg) and Color3.fromRGB(45,95,145) or Color3.fromRGB(48,53,82)
         AddButton((DeleteEgg == egg and "[X] " or "[ ] ")..egg, col, function()
-            DeleteEgg = egg
-            ShowDelete()
+            DeleteEgg = egg; ShowDelete()
         end)
     end
 
@@ -664,4 +682,4 @@ BindClick(HatchTab, ShowHatch)
 BindClick(DeleteTab, ShowDelete)
 
 ShowHatch()
-print("MUSCLE WARRIORS v3.6 LOADED")
+print("MUSCLE WARRIORS v3.7 LOADED")
