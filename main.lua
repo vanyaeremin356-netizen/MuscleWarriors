@@ -1,4 +1,4 @@
--- MUSCLE WARRIORS v3.7
+-- MUSCLE WARRIORS v3.8 (Fixed ScreenGui Visible + Auto Delete)
 local Players = game:GetService("Players")
 local UIS = game:GetService("UserInputService")
 local VirtualUser = game:GetService("VirtualUser")
@@ -39,7 +39,7 @@ local Maximized = false
 local HatchDelay = 0.5
 
 local GUI = Instance.new("ScreenGui")
-GUI.Name = "MuscleWarriorsV37"
+GUI.Name = "MuscleWarriorsV38"
 GUI.ResetOnSpawn = false
 GUI.DisplayOrder = 10
 GUI.Parent = Player:WaitForChild("PlayerGui")
@@ -96,7 +96,7 @@ Corner(Header)
 local Title = Instance.new("TextLabel")
 Title.Size = UDim2.new(1,-145,1,0)
 Title.Position = UDim2.fromOffset(12,0)
-Title.Text = "MUSCLE WARRIORS v3.7"
+Title.Text = "MUSCLE WARRIORS v3.8"
 Title.TextColor3 = Color3.new(1,1,1)
 Title.Font = Enum.Font.GothamBold
 Title.TextSize = 13
@@ -232,7 +232,14 @@ local function AddButton(text, color, callback)
     return b
 end
 
--- ===== SEARCH GAME UI =====
+-- ===== SAFE VISIBILITY & SEARCH =====
+
+local function IsVisible(obj)
+    if not obj then return false end
+    if obj:IsA("LayerCollector") then return obj.Enabled end
+    if obj:IsA("GuiObject") then return obj.Visible end
+    return false
+end
 
 local function GetRoots()
     local roots = {Player.PlayerGui}
@@ -260,13 +267,19 @@ local function IterateGameObjects()
     return list
 end
 
+local function CleanText(t)
+    if not t then return "" end
+    return (tostring(t):gsub("%s+", " "):gsub("^%s+", ""):gsub("%s+$", ""))
+end
+
 local function GetBtnText(btn)
     if not btn then return "" end
-    local t = btn.Text or ""
+    local t = CleanText(btn.Text)
     if t == "" and btn:IsA("GuiObject") then
         for _, ch in ipairs(btn:GetDescendants()) do
-            if ch:IsA("TextLabel") and ch.Visible and (ch.Text or "") ~= "" then
-                t = ch.Text; break
+            if ch:IsA("TextLabel") and IsVisible(ch) then
+                local ct = CleanText(ch.Text)
+                if ct ~= "" then t = ct; break end
             end
         end
     end
@@ -280,7 +293,7 @@ end
 local function FindButton(textPart, exact)
     local target = string.lower(textPart)
     for _, v in ipairs(IterateGameObjects()) do
-        if v.Visible and IsClickable(v) and v.AbsoluteSize.X > 0 and v.AbsoluteSize.Y > 0 then
+        if IsVisible(v) and IsClickable(v) and v.AbsoluteSize.X > 0 and v.AbsoluteSize.Y > 0 then
             local t = string.lower(GetBtnText(v))
             if (exact and t == target) or (not exact and string.find(t, target, 1, true)) then
                 return v
@@ -292,9 +305,9 @@ end
 local function FindLabelText(textPart)
     local target = string.lower(textPart)
     for _, v in ipairs(IterateGameObjects()) do
-        if v:IsA("TextLabel") and v.Visible then
-            local t = string.lower(v.Text or "")
-            if string.find(t, target, 1, true) then return v.Text end
+        if v:IsA("TextLabel") and IsVisible(v) then
+            local t = string.lower(CleanText(v.Text))
+            if string.find(t, target, 1, true) then return CleanText(v.Text) end
         end
     end
 end
@@ -303,7 +316,7 @@ local function GetPetCard(lbl)
     local obj = lbl.Parent
     for _ = 1, 6 do
         if not obj or obj == Player.PlayerGui or IsFromOurGui(obj) then break end
-        if obj:IsA("GuiObject") then
+        if obj:IsA("GuiObject") and IsVisible(obj) then
             local sz = obj.AbsoluteSize
             if sz.X >= 40 and sz.X <= 240 and sz.Y >= 40 and sz.Y <= 240 then
                 if obj:IsA("GuiButton") then return obj end
@@ -314,7 +327,7 @@ local function GetPetCard(lbl)
     obj = lbl.Parent
     for _ = 1, 6 do
         if not obj or obj == Player.PlayerGui or IsFromOurGui(obj) then break end
-        if obj:IsA("GuiObject") then
+        if obj:IsA("GuiObject") and IsVisible(obj) then
             local sz = obj.AbsoluteSize
             if sz.X >= 40 and sz.X <= 240 and sz.Y >= 40 and sz.Y <= 240 then
                 return obj
@@ -330,16 +343,29 @@ local function GetWantedMap()
     for key, on in pairs(DeleteSelected) do
         if on then
             local name = key:match("|(.+)$")
-            if name then wanted[string.lower(name)] = true end
+            if name then wanted[string.lower(CleanText(name))] = true end
         end
     end
     return wanted
 end
 
+local function IsCardSelected(card)
+    for _, d in ipairs(card:GetDescendants()) do
+        if d:IsA("TextLabel") and IsVisible(d) then
+            local t = string.upper(CleanText(d.Text))
+            if t == "X" or t == "✖" or t == "✕" then return true end
+        end
+        if d:IsA("ImageLabel") and IsVisible(d) and string.lower(d.Name) == "x" then
+            return true
+        end
+    end
+    return false
+end
+
 local function CardMatchesWanted(card, wantedMap)
     for _, d in ipairs(card:GetDescendants()) do
-        if d:IsA("TextLabel") and d.Visible then
-            local t = string.lower((d.Text or ""):gsub("^%s+",""):gsub("%s+$",""))
+        if d:IsA("TextLabel") and IsVisible(d) then
+            local t = string.lower(CleanText(d.Text))
             if wantedMap[t] then return true end
         end
     end
@@ -349,10 +375,12 @@ end
 local function FindAllPetCards()
     local cards, seen = {}, {}
     for _, v in ipairs(IterateGameObjects()) do
-        if v:IsA("TextLabel") and v.Visible then
-            local txt = (v.Text or ""):gsub("^%s+",""):gsub("%s+$","")
-            if txt ~= "" and not txt:find("Level",1,true) and not txt:find("Evolved",1,true)
-               and txt ~= "X" and #txt <= 32 then
+        if v:IsA("TextLabel") and IsVisible(v) then
+            local txt = CleanText(v.Text)
+            local low = string.lower(txt)
+            if txt ~= "" and not low:find("level", 1, true) and not low:find("evolved", 1, true)
+               and low ~= "x" and low ~= "pets" and low ~= "auras" and low ~= "boosts"
+               and low ~= "items" and #txt <= 32 then
                 local card = GetPetCard(v)
                 if card and not seen[card] then
                     seen[card] = true
@@ -367,16 +395,20 @@ end
 -- ===== ROBUST CLICK =====
 
 local function ClickButton(btn)
-    if not btn or not btn.Visible then return false end
+    if not btn or not IsVisible(btn) then return false end
 
-    -- 1) getconnections - прямой вызов функций
     local fired = false
-    if getconnections then
-        for _, sigName in ipairs({"MouseButton1Click","Activated","MouseButton1Down","MouseButton1Up"}) do
-            local sig = btn[sigName]
-            if sig then
-                local ok, conns = pcall(getconnections, sig)
-                if ok and conns and #conns > 0 then
+    local sigs = {btn.MouseButton1Click, btn.Activated}
+    for _, sig in ipairs(sigs) do
+        if sig then
+            local okc, conns = pcall(function()
+                return getconnections and getconnections(sig) or nil
+            end)
+            if okc and conns and #conns > 0 then
+                if firesignal then
+                    pcall(function() firesignal(sig) end)
+                    fired = true
+                else
                     for _, conn in ipairs(conns) do
                         if conn.Function then
                             pcall(function() task.spawn(conn.Function) end)
@@ -384,22 +416,16 @@ local function ClickButton(btn)
                         end
                     end
                 end
+                if fired then break end
             end
         end
     end
 
-    -- 2) firesignal (Delta)
-    if not fired and firesignal then
-        local ok = pcall(function() firesignal(btn.MouseButton1Click) end)
-        if ok then fired = true end
-    end
-
-    -- 3) VirtualUser - настоящий ввод (триггерит InputBegan)
     if not fired then
         local pos = btn.AbsolutePosition + btn.AbsoluteSize * 0.5
         pcall(function()
             VirtualUser:CaptureController()
-            VirtualUser:ClickButton1(pos)
+            VirtualUser:ClickButton1(Vector2.new(pos.X, pos.Y))
         end)
     end
 
@@ -453,16 +479,17 @@ local function StartAutoDelete()
     local gen = DeleteGen
     local unequipDone = false
 
-    -- Полностью скрываем наш GUI чтобы ничего не мешало
     Main.Visible = false
-    Mini.Visible = false
+    Mini.Visible = true
+    Mini.Text = "STOP"
+    Mini.TextSize = 14
+    Mini.BackgroundColor3 = Color3.fromRGB(190,45,60)
 
     print("[MW] === AUTO DELETE START ===")
 
     task.spawn(function()
         local stuck = 0
         local lastInfo = ""
-        local lastAction = ""
 
         while Deleting and gen == DeleteGen do
             wanted = GetWantedMap()
@@ -472,10 +499,8 @@ local function StartAutoDelete()
                 break
             end
 
-            -- YES в диалоге подтверждения
             local yesBtn = FindButton("YES", true)
             if yesBtn then
-                lastAction = "YES"
                 print("[MW] clicked YES")
                 ClickButton(yesBtn)
                 task.wait(0.55)
@@ -483,13 +508,11 @@ local function StartAutoDelete()
                 continue
             end
 
-            -- Delete (N)
             local delBtn = FindButton("Delete (")
             if delBtn then
                 local txt = GetBtnText(delBtn)
-                local num = tonumber(txt:match("Delete%s*%(%s*(%d+)%s*%)")) or 0
+                local num = tonumber(txt:match("%((%d+)%)")) or 0
                 if num > 0 then
-                    lastAction = "Delete("..num..")"
                     print("[MW] clicked Delete ("..num..")")
                     ClickButton(delBtn)
                     task.wait(0.5)
@@ -498,7 +521,6 @@ local function StartAutoDelete()
                 end
             end
 
-            -- Mass Delete mode
             local selectAll = FindButton("Select All")
             local inMass = (selectAll ~= nil) or (delBtn ~= nil)
             if inMass then
@@ -506,21 +528,20 @@ local function StartAutoDelete()
                 local matched = 0
                 for _, card in ipairs(cards) do
                     if not Deleting or gen ~= DeleteGen then break end
-                    if CardMatchesWanted(card, wanted) then
+                    if CardMatchesWanted(card, wanted) and not IsCardSelected(card) then
                         ClickButton(card)
                         matched = matched + 1
-                        task.wait(0.15)
+                        task.wait(0.18)
                     end
                 end
                 lastInfo = "C:"..#cards.." M:"..matched
                 if matched > 0 then
-                    print("[MW] selected "..matched.." pets ("..lastInfo..")")
+                    print("[MW] selected "..matched.." ("..lastInfo..")")
                     task.wait(0.35)
                     stuck = 0
                     continue
                 end
 
-                -- Пагинация
                 local pageTxt = FindLabelText("Page ")
                 local cur, total = 1, 1
                 if pageTxt then
@@ -551,7 +572,6 @@ local function StartAutoDelete()
                 break
             end
 
-            -- Mass Delete кнопка
             local massBtn = FindButton("Mass Delete")
             if massBtn then
                 if not unequipDone then
@@ -566,7 +586,6 @@ local function StartAutoDelete()
                 continue
             end
 
-            -- Pets tab
             local petsTab = FindButton("Pets")
             if petsTab then
                 print("[MW] clicked Pets tab")
@@ -585,10 +604,12 @@ local function StartAutoDelete()
             end
         end
 
-        -- Восстановить GUI
         Main.Visible = true
         Mini.Visible = false
-        SetStatus("Готово: "..lastAction.." "..lastInfo)
+        Mini.Text = "M"
+        Mini.TextSize = 16
+        Mini.BackgroundColor3 = Color3.fromRGB(112,78,210)
+        SetStatus("Готово "..lastInfo)
         print("[MW] === AUTO DELETE END ===")
     end)
 end
@@ -596,23 +617,26 @@ end
 local function StopDelete()
     Deleting = false; DeleteGen = DeleteGen + 1
     Main.Visible = true; Mini.Visible = false
+    Mini.Text = "M"
+    Mini.TextSize = 16
+    Mini.BackgroundColor3 = Color3.fromRGB(112,78,210)
     SetStatus("Авто-удаление остановлено")
 end
 
--- ===== DUMP (для дебага) =====
+-- ===== DUMP =====
 
 local function DumpButtons()
     print("[MW] === DUMP BUTTONS ===")
     local count = 0
     for _, v in ipairs(IterateGameObjects()) do
-        if v.Visible and IsClickable(v) and v.AbsoluteSize.X > 5 and v.AbsoluteSize.Y > 5 then
+        if IsVisible(v) and IsClickable(v) and v.AbsoluteSize.X > 5 and v.AbsoluteSize.Y > 5 then
             local txt = GetBtnText(v)
             local pos = v.AbsolutePosition
             local sz = v.AbsoluteSize
             print(string.format("[MW] btn text='%s' pos=(%d,%d) size=(%d,%d) class=%s",
                 tostring(txt), pos.X, pos.Y, sz.X, sz.Y, v.ClassName))
             count = count + 1
-            if count > 40 then break end
+            if count > 60 then break end
         end
     end
     print("[MW] total: "..count)
@@ -682,4 +706,4 @@ BindClick(HatchTab, ShowHatch)
 BindClick(DeleteTab, ShowDelete)
 
 ShowHatch()
-print("MUSCLE WARRIORS v3.7 LOADED")
+print("MUSCLE WARRIORS v3.8 LOADED")
