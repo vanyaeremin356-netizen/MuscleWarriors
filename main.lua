@@ -1,7 +1,8 @@
--- MUSCLE WARRIORS v3.5 (Delta Fixed Auto Delete - touch clicks + debug)
+-- MUSCLE WARRIORS v3.6 (Delta - fixed overlap + VIM click)
 local Players = game:GetService("Players")
 local UIS = game:GetService("UserInputService")
 local VirtualUser = game:GetService("VirtualUser")
+local VIM = game:GetService("VirtualInputManager")
 
 pcall(function() VirtualUser:CaptureController() end)
 local Player = Players.LocalPlayer
@@ -38,8 +39,9 @@ local Maximized = false
 local HatchDelay = 0.5
 
 local GUI = Instance.new("ScreenGui")
-GUI.Name = "MuscleWarriorsV35"
+GUI.Name = "MuscleWarriorsV36"
 GUI.ResetOnSpawn = false
+GUI.DisplayOrder = 10
 GUI.Parent = Player:WaitForChild("PlayerGui")
 
 local Main = Instance.new("Frame")
@@ -94,7 +96,7 @@ Corner(Header)
 local Title = Instance.new("TextLabel")
 Title.Size = UDim2.new(1,-145,1,0)
 Title.Position = UDim2.fromOffset(12,0)
-Title.Text = "MUSCLE WARRIORS v3.5"
+Title.Text = "MUSCLE WARRIORS v3.6"
 Title.TextColor3 = Color3.new(1,1,1)
 Title.Font = Enum.Font.GothamBold
 Title.TextSize = 13
@@ -129,12 +131,34 @@ local function Drag(object, handle)
 end
 Drag(Main, Header)
 
-local Mini = Button(GUI,"M",UDim2.new(0,15,0.5,0),UDim2.fromOffset(55,55),Color3.fromRGB(112,78,210))
+local Mini = Button(GUI,"M",UDim2.new(0,15,0.5,0),UDim2.fromOffset(60,60),Color3.fromRGB(112,78,210))
 Mini.Visible = false
+Mini.TextSize = 16
 Drag(Mini, Mini)
 
+local function RestoreMini()
+    Mini.Text = "M"
+    Mini.BackgroundColor3 = Color3.fromRGB(112,78,210)
+end
+
+local function SetRunningMini()
+    Mini.Text = "STOP"
+    Mini.TextSize = 14
+    Mini.BackgroundColor3 = Color3.fromRGB(190,45,60)
+end
+
 BindClick(Min, function() Main.Visible = false; Mini.Visible = true end)
-BindClick(Mini, function() Main.Visible = true; Mini.Visible = false end)
+
+BindClick(Mini, function()
+    if Deleting or Hatching then
+        Hatching = false; Deleting = false
+        HatchGen = HatchGen + 1; DeleteGen = DeleteGen + 1
+        RestoreMini()
+        Status.Text = "Остановлено"
+    end
+    Main.Visible = true
+    Mini.Visible = false
+end)
 
 local oldSize, oldPosition = Main.Size, Main.Position
 BindClick(Max, function()
@@ -153,6 +177,7 @@ local function StopAll()
     Deleting = false
     HatchGen = HatchGen + 1
     DeleteGen = DeleteGen + 1
+    RestoreMini()
 end
 
 BindClick(Close, function() StopAll(); GUI:Destroy() end)
@@ -176,7 +201,10 @@ local StopAllBtn = Button(Main, "STOP ALL", UDim2.new(1,-94,0,102), UDim2.fromOf
 StopAllBtn.TextSize = 12
 BindClick(StopAllBtn, function() StopAll(); Status.Text = "Всё остановлено" end)
 
-local function SetStatus(txt) Status.Text = txt end
+local function SetStatus(txt)
+    Status.Text = txt
+    pcall(function() print("[MW] "..txt) end)
+end
 
 local Content = Instance.new("ScrollingFrame")
 Content.Position = UDim2.fromOffset(12,132)
@@ -251,9 +279,7 @@ local function IterateGameObjects()
         local ok, desc = pcall(function() return root:GetDescendants() end)
         if ok and desc then
             for _, v in ipairs(desc) do
-                if not IsFromOurGui(v) then
-                    table.insert(list, v)
-                end
+                if not IsFromOurGui(v) then table.insert(list, v) end
             end
         end
     end
@@ -266,8 +292,7 @@ local function GetBtnText(btn)
     if t == "" and btn:IsA("GuiObject") then
         for _, ch in ipairs(btn:GetDescendants()) do
             if ch:IsA("TextLabel") and ch.Visible and (ch.Text or "") ~= "" then
-                t = ch.Text
-                break
+                t = ch.Text; break
             end
         end
     end
@@ -312,7 +337,6 @@ local function GetPetCard(lbl)
         end
         obj = obj.Parent
     end
-    -- fallback: first small frame/button ancestor
     obj = lbl.Parent
     for _ = 1, 6 do
         if not obj or obj == Player.PlayerGui or IsFromOurGui(obj) then break end
@@ -370,11 +394,21 @@ end
 
 local function ClickButton(btn)
     if not btn or not btn.Visible then return false end
-    local pos = btn.AbsolutePosition + btn.AbsoluteSize * 0.5
-    local ok = pcall(function()
-        VirtualUser:ClickButton1(Vector2.new(pos.X, pos.Y))
+    local ap = btn.AbsolutePosition
+    local as = btn.AbsoluteSize
+    if as.X < 1 or as.Y < 1 then return false end
+    local pos = ap + as * 0.5
+    if pos.X < 0 or pos.Y < 0 then return false end
+
+    local sent = false
+    pcall(function()
+        VIM:SendMouseButtonEvent(pos.X, pos.Y, 0, true, game, 1)
+        task.wait(0.03)
+        VIM:SendMouseButtonEvent(pos.X, pos.Y, 0, false, game, 1)
+        sent = true
     end)
-    return ok
+    task.wait(0.05)
+    return sent
 end
 
 -- ===== HATCH =====
@@ -386,7 +420,6 @@ local function pressE(gen)
             keypress(0x45); task.wait(0.04); keyrelease(0x45)
         end)
     else
-        local VIM = game:GetService("VirtualInputManager")
         VIM:SendKeyEvent(true, Enum.KeyCode.E, false, game)
         task.wait(0.04)
         VIM:SendKeyEvent(false, Enum.KeyCode.E, false, game)
@@ -426,44 +459,47 @@ local function StartAutoDelete()
     DeleteGen = DeleteGen + 1
     local gen = DeleteGen
     local unequipDone = false
-    SetStatus("Авто-удаление...")
+
+    -- Свернуть наш GUI, чтобы не перекрывать окно ITEMS игры
+    Main.Visible = false
+    Mini.Visible = true
+    SetRunningMini()
+    print("[MW] Auto-Delete started, GUI minimized")
 
     task.spawn(function()
         local stuck = 0
-        local lastCardsInfo = ""
+        local lastInfo = ""
 
         while Deleting and gen == DeleteGen do
             wanted = GetWantedMap()
             if not next(wanted) then
                 Deleting = false
-                SetStatus("Нет отмеченных")
+                print("[MW] Wanted list empty")
                 break
             end
 
-            -- 0) Диалог подтверждения
             local yesBtn = FindButton("YES", true)
             if yesBtn then
+                print("[MW] YES ->", yesBtn:GetFullName())
                 ClickButton(yesBtn)
-                task.wait(0.5)
+                task.wait(0.55)
                 stuck = 0
                 continue
             end
 
-            -- 1) Кнопка Delete (N)
             local delBtn = FindButton("Delete (")
             if delBtn then
                 local txt = GetBtnText(delBtn)
                 local num = tonumber(txt:match("%((%d+)%)")) or 0
                 if num > 0 then
-                    SetStatus("Удаляю " .. num .. " ...")
+                    SetStatus("Удаляю " .. num .. "...")
                     ClickButton(delBtn)
-                    task.wait(0.4)
+                    task.wait(0.45)
                     stuck = 0
                     continue
                 end
             end
 
-            -- 2) В режиме Mass Delete?
             local selectAll = FindButton("Select All")
             local inMass = (selectAll ~= nil) or (delBtn ~= nil)
             if inMass then
@@ -474,18 +510,17 @@ local function StartAutoDelete()
                     if CardMatchesWanted(card, wanted) then
                         ClickButton(card)
                         matched = matched + 1
-                        task.wait(0.12)
+                        task.wait(0.15)
                     end
                 end
-                lastCardsInfo = "C:"..#cards.." M:"..matched
+                lastInfo = "C:"..#cards.." M:"..matched
                 if matched > 0 then
-                    SetStatus("Выбрано: "..matched.." ("..lastCardsInfo..")")
-                    task.wait(0.3)
+                    SetStatus("Выбрано: "..matched.." ("..lastInfo..")")
+                    task.wait(0.35)
                     stuck = 0
                     continue
                 end
 
-                -- нет нужных на странице — листаем
                 local pageTxt = FindLabelText("Page ")
                 local cur, total = 1, 1
                 if pageTxt then
@@ -502,22 +537,19 @@ local function StartAutoDelete()
                             local c = FindButton("Cancel")
                             if c then ClickButton(c) end
                             Deleting = false
-                            SetStatus("Готово (страниц мало)")
                             break
                         end
                         continue
                     end
                 end
 
-                -- закончили
                 local c = FindButton("Cancel")
                 if c then ClickButton(c) end
                 Deleting = false
-                SetStatus("Готово! "..lastCardsInfo)
+                print("[MW] Done, "..lastInfo)
                 break
             end
 
-            -- 3) Войти в Mass Delete
             local massBtn = FindButton("Mass Delete")
             if massBtn then
                 if not unequipDone then
@@ -525,13 +557,13 @@ local function StartAutoDelete()
                     if ue then ClickButton(ue); task.wait(0.25) end
                     unequipDone = true
                 end
+                print("[MW] Mass Delete ->", massBtn:GetFullName())
                 ClickButton(massBtn)
-                task.wait(0.4)
+                task.wait(0.45)
                 stuck = 0
                 continue
             end
 
-            -- 4) Открыть вкладку Pets
             local petsTab = FindButton("Pets")
             if petsTab then
                 ClickButton(petsTab)
@@ -540,22 +572,28 @@ local function StartAutoDelete()
                 continue
             end
 
-            -- 5) Ничего не нашли
             task.wait(0.3)
             stuck = stuck + 1
-            SetStatus("Жду ITEMS... ("..stuck..") "..lastCardsInfo)
-            if stuck > 30 then
+            if stuck > 25 then
                 Deleting = false
-                SetStatus("Открой ITEMS -> Pets и заново START")
+                print("[MW] Nothing found, stop")
                 break
             end
         end
+
+        -- Восстановить GUI
+        RestoreMini()
+        Main.Visible = true
+        Mini.Visible = false
     end)
 end
 
 local function StopDelete()
     Deleting = false
     DeleteGen = DeleteGen + 1
+    RestoreMini()
+    Main.Visible = true
+    Mini.Visible = false
     SetStatus("Авто-удаление остановлено")
 end
 
@@ -626,4 +664,4 @@ BindClick(HatchTab, ShowHatch)
 BindClick(DeleteTab, ShowDelete)
 
 ShowHatch()
-print("MUSCLE WARRIORS v3.5 LOADED")
+print("MUSCLE WARRIORS v3.6 LOADED")
